@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>הגרלת תהילים</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#1f2a52">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root{--navy:#1f2a52;--gold:#c9a24b;--cream:#fbf8f1;--line:#ebe4d3}
+  *{box-sizing:border-box}
+  body{font-family:"Segoe UI",Arial,sans-serif;background:var(--cream);color:#262a3b;margin:0;padding:0 16px 40px}
+  header{margin:0 -16px 28px;padding:36px 16px 40px;text-align:center;color:#fff;background:linear-gradient(135deg,var(--navy),#3d4f8f);border-bottom:5px solid var(--gold)}
+  h1{margin:0;font-size:2.4rem;font-family:David,"Times New Roman",serif;letter-spacing:.5px}
+  header p{margin:6px 0 0;color:#ecdcae}
+  main{max-width:1100px;margin:auto}
+  .box{background:#fff;border:1px solid var(--line);border-radius:18px;padding:22px;margin-bottom:20px;box-shadow:0 8px 24px rgba(31,42,82,.08)}
+  .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:20px;align-items:start}
+  .cols .box{border-top:5px solid var(--gold)}
+  h2{margin:0 0 14px;color:var(--navy);text-align:center;font-family:David,"Times New Roman",serif;font-size:1.8rem}
+  button{font:inherit;font-weight:600;border:0;border-radius:999px;padding:9px 26px;background:var(--navy);color:#fff;cursor:pointer;transition:transform .15s,box-shadow .15s}
+  button:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 5px 14px rgba(31,42,82,.25)}
+  button:disabled{background:#b9bccb;cursor:default}
+  .cols .box>button{background:linear-gradient(135deg,#d8b45c,#b58b2f);color:#1f1a0c;font-size:1.1rem;padding:9px 40px}
+  button.x{background:none;color:#b4545a;padding:0 8px;box-shadow:none}
+  input,select{font:inherit;padding:6px 10px;border:1px solid #d8d0bb;border-radius:10px;background:#fff}
+  input[type=file]{width:100%;padding:18px;border:2px dashed var(--gold);background:#fffcf3;cursor:pointer;margin-top:10px}
+  input[type=file]::file-selector-button{font:inherit;font-weight:600;border:0;border-radius:999px;padding:7px 20px;margin-left:14px;background:var(--navy);color:#fff;cursor:pointer}
+  label{margin-left:24px;display:inline-block}
+  #status{font-weight:600;color:var(--navy);margin-bottom:0}
+  #loaded{color:#6b6e7e;font-size:.92rem}
+  table{width:100%;border-collapse:collapse}
+  td,th{border-bottom:1px solid var(--line);padding:7px 8px;text-align:right}
+  th{position:sticky;top:0;background:var(--navy);color:#fff;font-weight:600}
+  tr:nth-child(even) td{background:#faf7ee}
+  tr:hover td{background:#f4ecd4}
+  .list{max-height:420px;overflow:auto;margin-top:16px;border:1px solid var(--line);border-radius:12px}
+  .winner{font-size:1.5rem;font-weight:700;text-align:center;color:var(--navy);background:linear-gradient(135deg,#fff3c4,#f6dc8c);border:2px solid var(--gold);border-radius:14px;padding:18px;margin-top:16px;white-space:pre-line;animation:pop .5s ease-out}
+  @keyframes pop{from{transform:scale(.6);opacity:0}70%{transform:scale(1.05)}to{transform:scale(1);opacity:1}}
+  .actions{text-align:center}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>הגרלת תהילים</h1>
+  <p>שבת מברכים · נשים ובנות</p>
+</header>
+<main>
+  <div class="box">
+    <p><b>בחירת קובצי אקסל (אפשר כמה יחד, או להוסיף אחד אחרי השני):</b> <input type="file" id="file" accept=".xlsx" multiple></p>
+    <p id="loaded"></p>
+    <p><button id="clear" hidden>ניקוי והתחלה מחדש</button></p>
+    <label>עיר: <input id="city" value="לוד" size="10"></label>
+    <label>"בוגרות" נכללות ב:
+      <select id="grads"><option value="girls">בנות</option><option value="women">נשים</option><option value="none">אף רשימה</option></select>
+    </label>
+    <label>סדר לפי יום הולדת:
+      <select id="order"><option value="1">מתשרי</option><option value="8">מניסן</option><option value="now">מהחודש הנוכחי</option></select>
+    </label>
+    <p id="status"></p>
+  </div>
+  <div class="cols" id="cols" hidden></div>
+  <p class="actions"><button id="save" hidden>הורדת הרשימות והזוכות לאקסל</button></p>
+  <div class="box" id="history" hidden>
+    <h2>הגרלות קודמות</h2>
+    <table><tbody id="entries"></tbody></table>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let sources = []; // קובץ אחד = { name, rows }
+const lists = { women: { title: 'נשים', people: [], winners: [] }, girls: { title: 'בנות', people: [], winners: [] }, notDone: { title: 'נשים שלא סיימו', people: [], winners: [], noDraw: true } };
+
+// ---------- קריאת קובץ xlsx (בלי ספריות ובלי אינטרנט) ----------
+async function unzip(buf) {
+  const v = new DataView(buf), files = {};
+  let end = buf.byteLength - 22;
+  while (end >= 0 && v.getUint32(end, true) !== 0x06054b50) end--;
+  if (end < 0) throw new Error('זה לא קובץ xlsx תקין');
+  let p = v.getUint32(end + 16, true);
+  for (let i = v.getUint16(end + 10, true); i > 0; i--) {
+    const method = v.getUint16(p + 10, true), size = v.getUint32(p + 20, true);
+    const n = v.getUint16(p + 28, true), extra = v.getUint16(p + 30, true), comment = v.getUint16(p + 32, true);
+    const local = v.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(new Uint8Array(buf, p + 46, n));
+    const start = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
+    files[name] = { method, data: new Uint8Array(buf, start, size) };
+    p += 46 + n + extra + comment;
+  }
+  return files;
+}
+async function xml(files, name) {
+  const f = files[name];
+  if (!f) return null;
+  const blob = new Blob([f.data]);
+  const stream = f.method === 8 ? blob.stream().pipeThrough(new DecompressionStream('deflate-raw')) : blob.stream();
+  return new DOMParser().parseFromString(await new Response(stream).text(), 'application/xml');
+}
+const tags = (node, name) => [...node.getElementsByTagNameNS('*', name)];
+const textOf = node => tags(node, 't').filter(t => t.parentNode.localName !== 'rPh').map(t => t.textContent).join('');
+
+async function readXlsx(buf) {
+  const files = await unzip(buf);
+  const shared = await xml(files, 'xl/sharedStrings.xml');
+  const strings = shared ? tags(shared, 'si').map(textOf) : [];
+  const sheet = await xml(files, 'xl/worksheets/sheet1.xml');
+  if (!sheet) throw new Error('לא נמצא גיליון בקובץ');
+  return tags(sheet, 'row').map(row => {
+    const out = [];
+    tags(row, 'c').forEach(c => {
+      let col = 0;
+      for (const ch of c.getAttribute('r').replace(/\d/g, '')) col = col * 26 + ch.charCodeAt(0) - 64;
+      const v = tags(c, 'v')[0], type = c.getAttribute('t');
+      out[col - 1] = type === 's' ? strings[+v.textContent] : type === 'inlineStr' ? textOf(c) : v ? v.textContent : '';
+    });
+    return out;
+  });
+}
+
+// ---------- סינון ----------
+const clean = s => String(s || '').replace(/\s+/g, ' ').trim();
+
+// תאריך שאקסל שמר כמספר מוצג כתאריך; טקסט (למשל "כב אייר") נשאר כמו שהוא
+function birthdayText(v) {
+  const s = clean(v);
+  if (!/^\d{4,5}(\.\d+)?$/.test(s) || +s < 5000 || +s > 80000) return s;
+  return new Date(Date.UTC(1899, 11, 30) + Math.floor(+s) * 86400000).toLocaleDateString('he-IL', { timeZone: 'UTC' });
+}
+
+// ---------- מיון לפי תאריך עברי (תשרי=1 ... אלול=13) ----------
+const MONTHS = [
+  [1, 'תשרי'], [2, 'חשו?ון'], [3, 'כי?סלי?ו'], [4, 'טבת'], [5, 'שב[טא]'], [6, 'אדר ?א'], [7, 'אדר(?: ?ב)?'],
+  [8, 'ניסן'], [9, 'אייר'], [10, 'סיי?וו?ן'], [11, 'תמוז'], [12, '(?:מנ)?אב'], [13, 'אלול']
+].map(([n, p]) => [n, new RegExp(p + '(?![א-ת])')]);
+const ENGLISH = { Tishri: 1, Heshvan: 2, Kislev: 3, Tevet: 4, Shevat: 5, 'Adar I': 6, Adar: 7, 'Adar II': 7, Nisan: 8, Iyar: 9, Sivan: 10, Tamuz: 11, Av: 12, Elul: 13 };
+
+function fromGregorian(date) {
+  const parts = new Intl.DateTimeFormat('en-u-ca-hebrew', { day: 'numeric', month: 'long', timeZone: 'UTC' }).formatToParts(date);
+  const get = type => parts.find(p => p.type === type).value;
+  return { month: ENGLISH[get('month')], day: +get('day') };
+}
+
+function dayNumber(s) {
+  if (s === 'רח') return 1; // ראש חודש
+  if (s === 'חי') return 18;
+  if (!/^(טו|טז|[יכ][א-ט]?|ל|[א-ט])$/.test(s)) return null;
+  const value = { א: 1, ב: 2, ג: 3, ד: 4, ה: 5, ו: 6, ז: 7, ח: 8, ט: 9, י: 10, כ: 20, ל: 30 };
+  return [...s].reduce((sum, ch) => sum + value[ch], 0);
+}
+
+function hebrewDate(text) {
+  const g = clean(text).match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})$/); // תאריך לועזי: ממירים לעברי
+  if (g) return fromGregorian(new Date(Date.UTC(+g[3], +g[2] - 1, +g[1])));
+  const s = clean(String(text).replace(/["'׳״]/g, ''));
+  for (const [month, pattern] of MONTHS) {
+    const m = s.match(pattern);
+    if (!m) continue;
+    const day = s.slice(0, m.index).replace(/ ב$/, '').replace(/מנחם/, '').split('-')[0].replace(/ /g, '');
+    return { month, day: dayNumber(day) };
+  }
+  return null;
+}
+
+// מספר למיון: בלי יום = סוף החודש, לא מזוהה = סוף הרשימה
+function sortKey(birthday, first) {
+  const d = hebrewDate(birthday);
+  if (!d) return 9999;
+  return ((d.month - first + 13) % 13) * 100 + (d.day || 99);
+}
+
+function sortPeople(people) {
+  const order = $('order').value;
+  const first = order === 'now' ? fromGregorian(new Date()).month : +order;
+  people.sort((a, b) => sortKey(a.birthday, first) - sortKey(b.birthday, first) || a.name.localeCompare(b.name, 'he'));
+}
+
+function columns(rows) {
+  const header = Array.from(rows[0] || [], clean);
+  const find = word => header.findIndex(h => h.startsWith(word));
+  const col = { name: find('שם משפחה'), branch: find('סניף'), city: find('עיר'), group: find('קבוצה'), phone: find('טלפון'), mother: find('שם האם'), birthday: header.findIndex(h => h.includes('הולדת') || h.includes('לידה')) };
+  const missing = [];
+  if (col.name < 0) missing.push('שם משפחה');
+  if (col.group < 0) missing.push('קבוצה');
+  if (col.branch < 0 && col.city < 0) missing.push('סניף / עיר');
+  return { col, missing };
+}
+
+function build() {
+  $('clear').hidden = !sources.length;
+  if (!sources.length) { $('cols').hidden = $('save').hidden = true; return; }
+  const city = clean($('city').value);
+  const inCity = v => { v = clean(v); return city && (v === city || v.startsWith(city + ' ')); };
+  const seen = new Map(); // שם -> שמות האם שכבר נקלטו
+  let duplicates = 0, skipped = 0;
+  for (const l of Object.values(lists)) { l.people = []; l.winners = []; }
+
+  // קודם קבצי "סיימו", כדי שמי שמופיעה בשני קבצים תיחשב כמי שסיימה
+  for (const { rows, done } of [...sources].sort((a, b) => b.done - a.done)) {
+   const { col } = columns(rows); // כל קובץ יכול להיות בסדר עמודות אחר
+   for (const r of rows.slice(1)) {
+    const name = clean(r[col.name]);
+    if (!name || !(inCity(r[col.branch]) || inCity(r[col.city]))) continue;
+    const key = name.split(' ').sort().join(' '); // גם "פרטי משפחה" וגם "משפחה פרטי"
+    const mother = clean(r[col.mother]);
+    const mothers = seen.get(key) || [];
+    if (mothers.some(m => !m || !mother || m === mother)) { duplicates++; continue; }
+    seen.set(key, [...mothers, mother]);
+    const group = clean(r[col.group]);
+    let to = group === 'נשים' ? 'women' : ['גן בנות', 'יסודי', 'על יסודי', 'סמינר'].includes(group) ? 'girls' : null;
+    if ((group === 'בוגרות' || group === 'בוגרת') &&$('grads').value !== 'none') to = $('grads').value;
+    if (!to) { skipped++; continue; }
+    if (to === 'women' && !done) to = 'notDone'; // בנות: כולן. נשים: רק מי שסיימה בהגרלה
+    lists[to].people.push({ name, group, phone: clean(r[col.phone]), birthday: birthdayText(r[col.birthday]) });
+   }
+  }
+  $('loaded').replaceChildren();
+  el('div', 'קבצים שנקלטו. סמנו ✓ ליד קובץ של מי שסיימו את התהלים:', $('loaded'));
+  for (const s of sources) {
+    const label = el('label', undefined, el('div', undefined, $('loaded')));
+    const box = el('input', undefined, label);
+    box.type = 'checkbox'; box.checked = s.done;
+    box.onchange = () => { s.done = box.checked; build(); };
+    el('span', ' ' + s.name + ' (' + (s.rows.length - 1) + ' שורות)', label);
+  }
+  $('status').textContent = 'מהעיר ' + city + ': ' + lists.women.people.length + ' נשים, ' + lists.girls.people.length + ' בנות. '
+    + 'כפילויות שהוסרו: ' + duplicates + '. לא שובצו לרשימה: ' + skipped + '.'
+    + ' נשים שלא סיימו (לא בהגרלה): ' + lists.notDone.people.length + '.';
+  render();
+}
+
+// ---------- תצוגה והגרלה ----------
+function el(tag, text, parent) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+function randomBelow(n) {
+  const a = new Uint32Array(1), limit = Math.floor(4294967296 / n) * n;
+  do crypto.getRandomValues(a); while (a[0] >= limit);
+  return a[0] % n;
+}
+
+function draw(l, count) {
+  if (l.winners.length && !confirm('כבר נערכה הגרלה ברשימה הזו. להגריל מחדש?')) return;
+  const pool = [...l.people];
+  l.winners = [];
+  while (l.winners.length < count && pool.length) l.winners.push(pool.splice(randomBelow(pool.length), 1)[0]);
+  render();
+  store(HISTORY, [...stored(HISTORY, []), { when: new Date().toISOString(), list: l.title, winners: l.winners.map(w => w.name), table: tableRows() }]);
+  showHistory();
+}
+
+function render() {
+  for (const l of Object.values(lists)) sortPeople(l.people);
+  persist();
+  $('cols').hidden = $('save').hidden = false;
+  $('cols').replaceChildren();
+  for (const l of Object.values(lists)) {
+    const box = el('div', undefined, $('cols'));
+    box.className = 'box';
+    el('h2', l.title + ' (' + l.people.length + ')', box);
+    if (!l.noDraw) {
+      el('span', 'מספר זוכות: ', box);
+      const count = el('input', undefined, box);
+      count.type = 'number'; count.min = 1; count.value = l.winners.length || 1; count.style.width = '60px';
+      el('span', ' ', box);
+      const b = el('button', 'הגרל', box);
+      b.disabled = !l.people.length;
+      b.onclick = () => draw(l, Math.max(1, parseInt(count.value) || 1));
+    }
+    if (l.winners.length) {
+      const w = el('div', '🎉 ' + l.winners.map(p => p.name + (p.phone.length > 1 ? ' – ' + p.phone : '')).join('\n🎉 '), box);
+      w.className = 'winner';
+    }
+    const wrap = el('div', undefined, box);
+    wrap.className = 'list';
+    const table = el('table', undefined, wrap);
+    const head = el('tr', undefined, table);
+    for (const t of ['#', 'שם', 'קבוצה', 'יום הולדת', '']) el('th', t, head);
+    l.people.forEach((p, i) => {
+      const tr = el('tr', undefined, table);
+      el('td', i + 1, tr); el('td', p.name, tr); el('td', p.group, tr); el('td', p.birthday, tr);
+      const x = el('button', '✕', el('td', undefined, tr));
+      x.className = 'x'; x.title = 'הסרה מהרשימה';
+      x.onclick = () => { l.people.splice(i, 1); l.winners = []; render(); };
+    });
+  }
+}
+
+// ---------- הורדה לאקסל ----------
+function download(out, filename) {
+  const cell = v => {
+    let s = String(v);
+    if (/^[=+\-@]/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + out.map(r => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv' }));
+  a.download = filename;
+  a.click();
+}
+
+function tableRows() {
+  const out = [['רשימה', 'שם', 'קבוצה', 'יום הולדת', 'טלפון', 'זכתה']];
+  for (const l of Object.values(lists))
+    for (const p of l.people) out.push([l.title, p.name, p.group, p.birthday, p.phone, l.winners.includes(p) ? 'כן' : '']);
+  return out;
+}
+$('save').onclick = () => download(tableRows(), 'תוצאות הגרלה.csv');
+
+// ---------- שמירה בדפדפן ----------
+const CURRENT = 'raffle-current', HISTORY = 'raffle-history';
+
+function stored(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) || fallback; } catch (e) { return fallback; }
+}
+function store(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); }
+  catch (e) { alert('השמירה נכשלה. הורידו את התוצאות לאקסל כדי שלא יאבדו.'); }
+}
+
+function persist() {
+  const saved = {};
+  for (const [id, l] of Object.entries(lists))
+    saved[id] = { people: l.people, winners: l.winners.map(w => l.people.indexOf(w)) };
+  store(CURRENT, { sources, city: $('city').value, grads: $('grads').value, order: $('order').value, lists: saved });
+}
+
+function restore() {
+  const s = stored(CURRENT, null);
+  if (!s || !s.sources.length) return;
+  sources = s.sources; $('city').value = s.city; $('grads').value = s.grads; $('order').value = s.order || '1';
+  build();
+  for (const [id, l] of Object.entries(lists)) {
+    l.people = s.lists[id].people;
+    l.winners = s.lists[id].winners.map(i => l.people[i]);
+  }
+  render();
+}
+
+function showHistory() {
+  const all = stored(HISTORY, []);
+  $('history').hidden = !all.length;
+  $('entries').replaceChildren();
+  [...all].reverse().forEach((h, i) => {
+    const tr = el('tr', undefined, $('entries'));
+    const when = new Date(h.when).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' });
+    el('td', when, tr); el('td', h.list, tr); el('td', h.winners.join(', '), tr);
+    const actions = el('td', undefined, tr);
+    const get = el('button', 'הורדה', actions);
+    get.onclick = () => download(h.table, 'הגרלה ' + new Date(h.when).toLocaleDateString('he-IL') + '.csv');
+    const x = el('button', '✕', actions);
+    x.className = 'x'; x.title = 'מחיקה מההיסטוריה';
+    x.onclick = () => {
+      if (!confirm('למחוק את ההגרלה הזו מההיסטוריה?')) return;
+      all.splice(all.length - 1 - i, 1);
+      store(HISTORY, all);
+      showHistory();
+    };
+  });
+}
+
+async function load(files) {
+  const errors = [];
+  for (const file of files) {
+    try {
+      const rows = await readXlsx(await file.arrayBuffer());
+      const { missing } = columns(rows);
+      if (missing.length) throw new Error('חסרות עמודות: ' + missing.join(', '));
+      sources = sources.filter(s => s.name !== file.name); // אותו קובץ שוב = החלפה
+      sources.push({ name: file.name, rows, done: /סיימ/.test(file.name) });
+    } catch (e) { errors.push('הקובץ "' + file.name + '" לא נקלט. ' + e.message); }
+  }
+  build();
+  if (errors.length) { alert(errors.join('\n')); }
+}
+$('file').onchange = async e => { await load([...e.target.files]); e.target.value = ''; };
+$('clear').onclick = () => {
+  if (!confirm('לנקות את הקבצים והרשימות? היסטוריית ההגרלות תישמר.')) return;
+  sources = []; $('loaded').textContent = $('status').textContent = ''; localStorage.removeItem(CURRENT); build();
+};
+$('city').onchange = $('grads').onchange = build;
+$('order').onchange = () => { if (sources.length) render(); };
+restore();
+showHistory();
+</script>
+<script>if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js');</script>
+</body>
+</html>
